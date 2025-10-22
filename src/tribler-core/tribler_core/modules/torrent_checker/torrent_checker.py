@@ -8,12 +8,10 @@ from asyncio import CancelledError, ensure_future, gather
 from ipv8.database import database_blob
 from ipv8.taskmanager import TaskManager, task
 
-from pony.orm import db_session
+from pony.orm import db_session, select
 
 from tribler_common.simpledefs import NTFY
 
-from tribler_core.modules.metadata_store.orm_bindings.channel_node import LEGACY_ENTRY
-from tribler_core.modules.metadata_store.serialization import REGULAR_TORRENT
 from tribler_core.modules.torrent_checker.torrentchecker_session import (
     FakeBep33DHTSession,
     FakeDHTSession,
@@ -113,8 +111,7 @@ class TorrentChecker(TaskManager):
             if not tracker:
                 return
             dynamic_interval = TORRENT_CHECK_RETRY_INTERVAL * (2 ** tracker.failures)
-            torrents = self.tribler_session.mds.TorrentState.select(
-                lambda g: tracker in g.trackers and g.last_check + dynamic_interval < int(time.time()))
+            torrents = select(ts for ts in tracker.torrents if ts.last_check + dynamic_interval < int(time.time()))
             infohashes = [t.infohash for t in torrents[:MAX_TORRENTS_CHECKED_PER_SESSION]]
 
         if len(infohashes) == 0:
@@ -162,10 +159,8 @@ class TorrentChecker(TaskManager):
         Perform a full health check on a random torrent in the database.
         We prioritize torrents that have no health info attached.
         """
-        random_torrents = list(self.tribler_session.mds.TorrentState.select(
-            lambda g: (metadata for metadata in g.metadata if metadata.status != LEGACY_ENTRY and
-                       metadata.metadata_type == REGULAR_TORRENT))\
-            .order_by(lambda g: g.last_check).limit(10))
+        random_torrents = list(self.tribler_session.mds.TorrentState.select().
+                               order_by(lambda g: g.last_check).limit(10))
 
         if not random_torrents:
             self._logger.info("Could not find any eligible torrent for random torrent check")
